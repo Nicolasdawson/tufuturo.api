@@ -1,0 +1,39 @@
+name: Deploy API to Cloud Run
+on:
+  push:
+    branches: [main]
+    paths: ['API/**', '.github/workflows/deploy-api.yml']
+  workflow_dispatch:
+
+# Required repo *variables* (not secrets): GCP_PROJECT_ID, GCP_REGION, GCP_SERVICE,
+# GCP_AR_REPO, GCP_WIF_PROVIDER, GCP_DEPLOY_SA. No long-lived keys: uses Workload Identity Federation.
+# See infra/specs/github.yaml and infra/specs/gcp.yaml.
+concurrency: { group: deploy-api, cancel-in-progress: false }
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPO }}/api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+      - run: docker build -f API/Dockerfile -t "$IMAGE" .
+      - run: docker push "$IMAGE"
+      - uses: google-github-actions/deploy-cloudrun@v2
+        id: deploy
+        with:
+          service: ${{ vars.GCP_SERVICE }}
+          region: ${{ vars.GCP_REGION }}
+          image: ${{ env.IMAGE }}
+      - name: Smoke test
+        run: curl --fail --retry 5 --retry-delay 5 "${{ steps.deploy.outputs.url }}/health"

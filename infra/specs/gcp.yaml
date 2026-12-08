@@ -1,0 +1,58 @@
+# Desired state for Google Cloud. An agent (or human) creates these with gcloud; see infra/README.md for commands.
+# Placeholders in <angle brackets> are decisions/inputs; everything else is fixed.
+project:
+  id: <gcp-project-id>              # new project, billing account linked (required even for free tier)
+  region: us-central1               # free-tier pricing basis. DECISION: southamerica-west1 (Santiago) is closer to Chile but costlier / verify free tier
+  budget:
+    amount_usd: 5
+    alert_thresholds: [0.5, 0.9, 1.0]   # email alerts; budgets do NOT hard-stop spend
+apis:
+  - run.googleapis.com
+  - artifactregistry.googleapis.com
+  - secretmanager.googleapis.com
+  - iamcredentials.googleapis.com
+  - sts.googleapis.com
+artifact_registry:
+  name: containers
+  format: docker
+  location: ${project.region}
+  cleanup_policy: keep the 5 most recent versions, delete untagged after 7d   # stay under 0.5 GB free storage
+service_accounts:
+  - id: api-runtime              # identity the running container uses
+    roles: [roles/secretmanager.secretAccessor]
+  - id: github-deployer          # identity GitHub Actions impersonates
+    roles: [roles/run.admin, roles/artifactregistry.writer]
+    can_act_as: [api-runtime]    # roles/iam.serviceAccountUser on api-runtime
+workload_identity_federation:    # keyless auth from GitHub Actions: no JSON keys anywhere
+  pool: github
+  provider: github-oidc
+  issuer: https://token.actions.githubusercontent.com
+  attribute_mapping: { google.subject: assertion.sub, attribute.repository: assertion.repository }
+  attribute_condition: assertion.repository == "<github-owner>/<api-repo>"   # REQUIRED: lock to this repo
+  binding: github-deployer <- principalSet attribute.repository/<github-owner>/<api-repo> (roles/iam.workloadIdentityUser)
+secrets:                         # values are set by a human; never commit them
+  - name: db-connection-string   # Supabase *pooler* connection string, see supabase.yaml
+    accessor: api-runtime
+cloud_run_service:
+  name: tufuturo-api
+  image: <region>-docker.pkg.dev/<project>/containers/api:bootstrap   # first deploy only; CI replaces it
+  service_account: api-runtime
+  ingress: all
+  allow_unauthenticated: true    # public URL; the app itself enforces bearer tokens
+  scaling: { min_instances: 0, max_instances: 2 }   # min 0 = free when idle; max caps runaway cost
+  resources: { cpu: 1, memory: 512Mi, cpu_throttling: true }   # request-based billing (free tier applies)
+  concurrency: 80
+  timeout: 60s
+  port: 8080
+  startup_probe: { path: /health }
+  env:
+    ASPNETCORE_ENVIRONMENT: Production
+    CorsFrontEnd: https://<fe-domain>            # must match the Cloudflare Pages custom domain
+    Auth__Enabled: "false"                       # flip to "true" once the FE sends tokens
+    Auth__Authority: https://<supabase-ref>.supabase.co/auth/v1
+    Auth__Audience: authenticated
+    # Auth__AllowedClientIds__0: <client-id>     # optional client_id allow-list
+  secret_env:
+    ConnectionStrings__DefaultConnection: db-connection-string:latest
+domain:                          # optional; otherwise use the *.run.app URL
+  api_host: api.<your-domain>    # Cloud Run domain mapping, or proxied CNAME in Cloudflare

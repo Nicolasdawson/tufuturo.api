@@ -1,0 +1,10 @@
+**/bin
+**/obj
+.git
+.github
+infra
+docs
+IntegrationTests
+DB
+*.md
+*.excalidraw

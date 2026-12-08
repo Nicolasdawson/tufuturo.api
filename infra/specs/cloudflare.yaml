@@ -1,0 +1,21 @@
+# Desired state for Cloudflare (frontend hosting + DNS).
+account_id: <cloudflare-account-id>
+pages_project:
+  name: tufuturo-fe
+  production_branch: main
+  deploy_method: github-actions        # direct upload via wrangler (see infra/templates/frontend-deploy-cloudflare.yml); do NOT also connect Git integration
+  build: { command: npm run build, output_dir: dist }
+  env_vars:                            # public values only; they are baked into the JS bundle
+    VITE_API_URL: https://api.<your-domain>   # or the *.run.app URL
+    VITE_SUPABASE_URL: https://<supabase-ref>.supabase.co
+    VITE_SUPABASE_ANON_KEY: <publishable-key>
+  spa_fallback: true                   # add public/_redirects:  /*  /index.html  200
+  custom_domains: [<fe-domain>]
+dns:
+  zone: <your-domain>
+  records:
+    - { type: CNAME, name: <fe-subdomain>, target: tufuturo-fe.pages.dev, proxied: true }
+    - { type: CNAME, name: api, target: ghs.googlehosted.com, proxied: false }   # only if using a Cloud Run domain mapping
+api_token:                             # create in dashboard; store as GitHub secret CLOUDFLARE_API_TOKEN (FE repo)
+  permissions: [Account:Cloudflare Pages:Edit]
+  scope: single account

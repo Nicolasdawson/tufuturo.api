@@ -1,0 +1,24 @@
+# Desired state for Supabase (Postgres + Auth). Free plan: ~500 MB DB, projects pause after ~1 week of inactivity.
+project:
+  name: tufuturo
+  region: <closest, e.g. sa-east-1>
+  plan: free
+database:
+  schema_source: DB/table_creation.sql      # apply once, then manage changes as migrations
+  connection:
+    use: pooler                             # Cloud Run has no IPv6 egress; the direct host is IPv6-only
+    mode: session                           # port 5432 (Supavisor session mode) - EF Core/Npgsql friendly
+    format: "Host=<pooler-host>;Port=5432;Database=postgres;Username=postgres.<ref>;Password=<db-password>;SSL Mode=Require;Trust Server Certificate=true"
+    store_in: gcp secret db-connection-string
+  rls: enable on all exposed tables   # API connects as a privileged role, but Supabase exposes tables over REST/anon key
+auth:
+  token_validation: asymmetric signing keys (JWKS at /auth/v1/.well-known/jwks.json); API validates via Authority
+  jwt_expiry: 3600
+  providers: [email]                  # DECISION: add google etc.
+  site_url: https://<fe-domain>
+  redirect_urls: [https://<fe-domain>/**, http://localhost:5173/**]
+  client_id_model: |
+    OPEN QUESTION - see docs/CHECKLIST.md "Auth decision". Default: FE signs the user in with supabase-js and sends the
+    access token as `Authorization: Bearer`. API optionally allow-lists the `client_id` claim (Supabase OAuth 2.1 server clients).
+keys_needed_by_fe: [project URL, publishable/anon key]   # public
+keys_never_in_fe: [service_role key, DB password]

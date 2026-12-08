@@ -1,0 +1,15 @@
+# GitHub configuration. Set with `gh variable set` / `gh secret set` (see infra/README.md).
+api_repo: <github-owner>/tufuturo.api
+environments: [production]            # optional: add required reviewers for deploys
+variables:                            # not secret
+  GCP_PROJECT_ID: <gcp-project-id>
+  GCP_REGION: us-central1
+  GCP_SERVICE: tufuturo-api
+  GCP_AR_REPO: containers
+  GCP_WIF_PROVIDER: projects/<number>/locations/global/workloadIdentityPools/github/providers/github-oidc
+  GCP_DEPLOY_SA: github-deployer@<gcp-project-id>.iam.gserviceaccount.com
+secrets: []                           # none: GCP auth is keyless
+branch_protection: { branch: main, require_pr: true, required_checks: [build] }
+fe_repo: <github-owner>/tufuturo.fe
+fe_secrets: [CLOUDFLARE_API_TOKEN]
+fe_variables: [CLOUDFLARE_ACCOUNT_ID, CF_PAGES_PROJECT, VITE_API_URL, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY]
